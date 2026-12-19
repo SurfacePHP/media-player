@@ -1,0 +1,41 @@
+{
+    "name": "surfacephp/media-player",
+    "description": "Android Media3 streaming, background audio and picture-in-picture video",
+    "license": "MIT",
+    "require": {
+        "php": "^8.4",
+        "surfacephp/surface": ">=0.5.0 <2.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "Surface\\MediaPlayer\\": "src/"
+        }
+    },
+    "extra": {
+        "surfacephp": {
+            "plugin": "media_player",
+            "android": {
+                "class": "dev.surfacephp.plugins.mediaplayer.MediaPlayer",
+                "sources": "android",
+                "permissions": [
+                    "android.permission.INTERNET",
+                    "android.permission.FOREGROUND_SERVICE",
+                    "android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK",
+                    "android.permission.WAKE_LOCK"
+                ],
+                "maven": [
+                    "androidx.media3:media3-exoplayer:1.8.0",
+                    "androidx.media3:media3-exoplayer-hls:1.8.0",
+                    "androidx.media3:media3-session:1.8.0",
+                    "androidx.media3:media3-ui:1.8.0"
+                ],
+                "libraries": [
+                    "media-player.aar"
+                ]
+            }
+        }
+    },
+    "scripts": {
+        "test": "@php tests/contract.php"
+    }
+}

@@ -1,0 +1,7 @@
+#!/usr/bin/env python3
+from pathlib import Path
+import zipfile
+root = Path(__file__).resolve().parents[1]
+with zipfile.ZipFile(root / 'media-player.aar', 'w') as archive:
+    for path in ['AndroidManifest.xml', *sorted(str(x.relative_to(root)) for x in root.glob('res/**/*') if x.is_file())]:
+        archive.writestr(zipfile.ZipInfo(path), (root / path).read_bytes())
