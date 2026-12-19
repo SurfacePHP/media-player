@@ -1,6 +1,6 @@
 # MediaPlayer
 
-Android Media3 streaming, background audio and picture-in-picture video. Private development package, `composer require surfacephp/media-player:dev-main`
+Android Media3, iOS AVPlayer and desktop libmpv streaming. Private development package, `composer require surfacephp/media-player:dev-main`
 after registering this repository as a Composer VCS source. Rebuild the native app.
 
 ```php
@@ -10,7 +10,20 @@ MediaPlayer::play('https://example.org/live.m3u8', video: true);
 MediaPlayer::status();
 ```
 
-Call play from the foreground using trusted URLs. Supports progressive HTTPS and HLS. The play request acknowledges scheduling, not successful decoding. status reports playing, milliseconds and failure. Audio continues through a media session service. Leaving the video screen with Home enters PiP on supported devices. Call stop to release playback.
+Call play from the foreground using trusted URLs. Supports progressive HTTPS and HLS. The play request acknowledges scheduling, not successful decoding. status reports playing, milliseconds and failure. Android uses a media session service. Leaving the video screen with Home enters PiP on supported devices. Call stop to release playback.
+
+iOS uses AVKit for video presentation. For background playback and PiP set
+`SURFACE_APPLE_BACKGROUND_AUDIO=1` with an SDK supporting that flag.
+
+Desktop opens a separate video window and requires libmpv 2.x (client ABI).
+Build with `cargo build --locked --release`. Copy the library from `target/release`
+into your project's `.surface/plugins/` under `linux/libsurface_plugin_media_player.so`,
+`windows/x64/surface_plugin_media_player.dll` or `macos/<arm64|x86_64>/libsurface_plugin_media_player.dylib`.
+Install `libmpv.so.2` on Linux, `mpv-2.dll` next to the executable on Windows
+or Homebrew mpv on macOS. Alternatively set `SURFACE_MPV_LIBRARY` to an absolute
+trusted library path. Check redistribution terms for your mpv build.
+Desktop does not implement mobile PiP. Call `stop()` before unloading the plugin.
+`cargo test --locked` uses a generated tone, the null audio sink and no network.
 
 Run `composer test` for the PHP bridge contract. Native behavior requires a device.
  Regenerate the manifest AAR with `python3 bin/manifest` after editing XML.

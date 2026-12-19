@@ -1,6 +1,6 @@
 {
     "name": "surfacephp/media-player",
-    "description": "Android Media3 streaming, background audio and picture-in-picture video",
+    "description": "Streaming audio and video for SurfacePHP on mobile and desktop",
     "license": "MIT",
     "require": {
         "php": "^8.4",
@@ -14,6 +14,7 @@
     "extra": {
         "surfacephp": {
             "plugin": "media_player",
+            "ios": {"frameworks": ["AVFoundation", "AVKit", "CoreMedia"]},
             "android": {
                 "class": "dev.surfacephp.plugins.mediaplayer.MediaPlayer",
                 "sources": "android",
