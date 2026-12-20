@@ -1,6 +1,7 @@
 {
     "name": "surfacephp/media-player",
     "description": "Streaming audio and video for SurfacePHP on mobile and desktop",
+    "type": "library",
     "license": "MIT",
     "require": {
         "php": "^8.4",

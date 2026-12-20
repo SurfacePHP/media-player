@@ -1,7 +1,18 @@
-# MediaPlayer
+<p align="center">
+  <a href="https://github.com/SurfacePHP/surface"><img src="docs/banner.svg" alt="SurfacePHP Media Player" width="100%"></a>
+</p>
 
-Android Media3, iOS AVPlayer and desktop libmpv streaming. Private development package, `composer require surfacephp/media-player:dev-main`
-after registering this repository as a Composer VCS source. Rebuild the native app.
+<p align="center"><strong>Streaming audio and video for SurfacePHP on mobile and desktop</strong></p>
+
+<p align="center">
+  <a href="https://packagist.org/packages/surfacephp/media-player"><img alt="Packagist downloads" src="https://img.shields.io/packagist/dt/surfacephp/media-player?style=flat-square&amp;logo=packagist"></a>
+</p>
+
+<p align="center"><a href="LICENSE">MIT</a> · <a href="https://opencollective.com/surfacephp">Sponsor SurfacePHP</a></p>
+
+Android Media3, iOS AVPlayer and desktop libmpv streaming.
+
+Install with `composer require surfacephp/media-player`. Rebuild the native app.
 
 ```php
 use Surface\MediaPlayer\MediaPlayer;
