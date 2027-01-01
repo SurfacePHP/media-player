@@ -1,4 +1,5 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android" package="dev.surfacephp.plugins.mediaplayer">
+    <uses-sdk android:minSdkVersion="33" android:targetSdkVersion="33"/>
     <application>
         <service android:name=".MediaPlayer$Playback" android:foregroundServiceType="mediaPlayback" android:exported="false">
             <intent-filter><action android:name="androidx.media3.session.MediaSessionService"/></intent-filter>

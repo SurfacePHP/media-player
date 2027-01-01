@@ -1,7 +1,11 @@
+mod settings;
+
 use libloading::Library;
 use serde_json::{json, Value};
-use std::ffi::{c_char, c_int, c_void, CStr, CString};
+use std::ffi::{c_char, c_int, c_ulong, c_void, CStr, CString};
+use std::io::Write;
 use std::sync::Mutex;
+use tempfile::TempPath;
 use url::Url;
 
 type Result<T> = std::result::Result<T, &'static str>;
@@ -26,6 +30,7 @@ struct Player {
     destroy: unsafe extern "C" fn(Handle),
     loaded: bool,
     failed: bool,
+    ca: Option<TempPath>,
     _lib: Library,
 }
 
@@ -38,6 +43,41 @@ impl Drop for Player {
     fn drop(&mut self) {
         unsafe { (self.destroy)(self.handle) }
     }
+}
+
+#[no_mangle]
+pub extern "C" fn surface_plugin_shutdown() {
+    *PLAYER.lock().unwrap_or_else(|e| e.into_inner()) = None;
+}
+
+fn certificate() -> Result<Option<TempPath>> {
+    let settings = settings::read("media_player")?;
+    if settings.is_null() {
+        return Ok(None);
+    }
+    let pem = settings["ca"].as_str().ok_or("invalid_ca")?;
+    let body = pem
+        .trim()
+        .strip_prefix("-----BEGIN CERTIFICATE-----")
+        .and_then(|s| s.strip_suffix("-----END CERTIFICATE-----"))
+        .ok_or("invalid_ca")?;
+    if pem.len() > 65536
+        || body.trim().is_empty()
+        || !body
+            .bytes()
+            .all(|c| c.is_ascii_alphanumeric() || b"+/=\r\n".contains(&c))
+    {
+        return Err("invalid_ca");
+    }
+    // libmpv takes a file name and can reopen it during HLS playback.
+    let mut file = tempfile::Builder::new()
+        .prefix("surface-media-ca-")
+        .suffix(".pem")
+        .tempfile()
+        .map_err(|_| "ca_unavailable")?;
+    file.write_all(pem.as_bytes())
+        .map_err(|_| "ca_unavailable")?;
+    Ok(Some(file.into_temp_path()))
 }
 
 fn library() -> Result<Library> {
@@ -74,6 +114,11 @@ impl Player {
                         .map_err(|_| "incompatible_libmpv")?
                 };
             }
+            let version: unsafe extern "C" fn() -> c_ulong = symbol!("client_api_version");
+            if version() >> 16 != 2 {
+                return Err("incompatible_libmpv");
+            }
+            let ca = certificate()?;
             let create: unsafe extern "C" fn() -> Handle = symbol!("create");
             let init: unsafe extern "C" fn(Handle) -> c_int = symbol!("initialize");
             let set: Set = symbol!("set_option_string");
@@ -93,6 +138,7 @@ impl Player {
                 destroy,
                 loaded: false,
                 failed: false,
+                ca,
                 _lib: lib,
             };
             let option = |name: &CStr, value: &CStr| {
@@ -105,7 +151,31 @@ impl Player {
             option(c"config", c"no")?;
             option(c"load-scripts", c"no")?;
             option(c"ytdl", c"no")?;
+            option(c"autoload-files", c"no")?;
+            option(c"load-unsafe-playlists", c"no")?;
+            // mpv 0.42's curl backend leaves an established connection waiting
+            // indefinitely for HTTP headers. Use libavformat for both MP4 and
+            // HLS. Older builds without the curl backend already use it.
+            const MPV_ERROR_OPTION_NOT_FOUND: c_int = -5;
+            let curl = set(handle, c"curl-enabled".as_ptr(), c"no".as_ptr());
+            if curl < 0 && curl != MPV_ERROR_OPTION_NOT_FOUND {
+                return Err("invalid_option");
+            }
+            option(
+                c"stream-lavf-o",
+                c"protocol_whitelist=[https,tcp,tls,crypto]",
+            )?;
+            option(
+                c"demuxer-lavf-o",
+                c"protocol_whitelist=[https,tcp,tls,crypto]",
+            )?;
+            option(c"network-timeout", c"12")?;
             option(c"tls-verify", c"yes")?;
+            if let Some(file) = &player.ca {
+                let name =
+                    CString::new(file.to_str().ok_or("invalid_ca")?).map_err(|_| "invalid_ca")?;
+                option(c"tls-ca-file", &name)?;
+            }
             option(c"idle", c"yes")?;
             if !video {
                 option(c"vid", c"no")?;
@@ -142,7 +212,10 @@ impl Player {
                         // mpv_event_end_file's first field is the end reason.
                         self.failed = !event.data.is_null() && *event.data == 4;
                     }
-                    8 => self.loaded = true,
+                    8 => {
+                        self.loaded = true;
+                        self.failed = false;
+                    }
                     _ => {}
                 }
             }
@@ -169,13 +242,25 @@ fn run(op: &str, args: &Value) -> Result<Value> {
         "play" => {
             let source = args["url"]
                 .as_str()
-                .filter(|s| s.len() <= 4096)
+                .filter(|s| {
+                    s.len() <= 4096
+                        && s.starts_with("https://")
+                        && !s
+                            .chars()
+                            .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+                        && !s[8..]
+                            .split(['/', '?', '#'])
+                            .next()
+                            .unwrap_or("")
+                            .contains('@')
+                })
                 .ok_or("invalid_media")?;
             let url = Url::parse(source).map_err(|_| "invalid_media")?;
             if url.scheme() != "https"
                 || !url.username().is_empty()
                 || url.password().is_some()
                 || url.host().is_none()
+                || url.port() == Some(0)
             {
                 return Err("invalid_media");
             }
@@ -192,7 +277,10 @@ fn run(op: &str, args: &Value) -> Result<Value> {
                 "pause" => player.send(&[c"set", c"pause", c"yes"])?,
                 "resume" => player.send(&[c"set", c"pause", c"no"])?,
                 "seek" => {
-                    let ms = args["milliseconds"].as_u64().ok_or("invalid_position")?;
+                    let ms = args["milliseconds"]
+                        .as_i64()
+                        .filter(|ms| *ms >= 0)
+                        .ok_or("invalid_position")?;
                     let seconds = CString::new(format!("{}.{:03}", ms / 1000, ms % 1000)).unwrap();
                     player.send(&[c"seek", &seconds, c"absolute+exact"])?;
                 }
@@ -252,17 +340,20 @@ pub unsafe extern "C" fn surface_plugin_free(value: *mut c_char) {
 mod tests {
     use super::*;
     #[test]
-    fn audio() {
+    fn silent_playback() {
         for url in [
             "file:///tmp/audio",
             "http://example.org",
             "https://user@example.org",
+            "https://@example.org",
+            "https://example.org:0",
+            "https://example.org\n",
         ] {
             assert!(run("play", &json!({"url":url,"video":false})).is_err());
         }
         let player = Player::new(false, true).unwrap();
         player
-            .send(&[c"loadfile", c"av://lavfi:sine=frequency=440:duration=10"])
+            .send(&[c"loadfile", c"av://lavfi:anullsrc=duration=10"])
             .unwrap();
         *PLAYER.lock().unwrap() = Some(player);
         let status = || run("status", &Value::Null).unwrap();
@@ -277,7 +368,8 @@ mod tests {
         assert_eq!(status()["playing"], false);
         run("seek", &json!({"milliseconds":1000})).unwrap();
         run("resume", &Value::Null).unwrap();
-        run("stop", &Value::Null).unwrap();
+        surface_plugin_shutdown();
+        surface_plugin_shutdown();
         assert_eq!(status(), Value::Null);
     }
 }

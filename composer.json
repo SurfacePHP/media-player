@@ -15,6 +15,7 @@
     "extra": {
         "surfacephp": {
             "plugin": "media_player",
+            "desktopSettings": ["ca"],
             "ios": {"frameworks": ["AVFoundation", "AVKit", "CoreMedia"]},
             "android": {
                 "class": "dev.surfacephp.plugins.mediaplayer.MediaPlayer",

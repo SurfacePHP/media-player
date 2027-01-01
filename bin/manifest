@@ -1,7 +1,40 @@
-#!/usr/bin/env python3
-from pathlib import Path
-import zipfile
-root = Path(__file__).resolve().parents[1]
-with zipfile.ZipFile(root / 'media-player.aar', 'w') as archive:
-    for path in ['AndroidManifest.xml', *sorted(str(x.relative_to(root)) for x in root.glob('res/**/*') if x.is_file())]:
-        archive.writestr(zipfile.ZipInfo(path), (root / path).read_bytes())
+#!/usr/bin/env php
+<?php
+
+declare(strict_types=1);
+
+$root = dirname(__DIR__);
+$name = basename(json_decode(file_get_contents("$root/composer.json"), flags: JSON_THROW_ON_ERROR)->name);
+$files = ['AndroidManifest.xml'];
+if (is_dir("$root/res")) {
+    foreach (new RecursiveIteratorIterator(new RecursiveDirectoryIterator("$root/res", FilesystemIterator::SKIP_DOTS)) as $file) {
+        $files[] = str_replace('\\', '/', substr($file->getPathname(), strlen($root) + 1));
+    }
+}
+sort($files, SORT_STRING);
+$target = "$root/$name.aar";
+$temporary = "$target." . bin2hex(random_bytes(8));
+$zip = new ZipArchive();
+if (!preg_match('/^[a-z][a-z0-9-]+$/D', $name) || is_link($target)
+    || $zip->open($temporary, ZipArchive::EXCL | ZipArchive::CREATE) !== true) {
+    throw new RuntimeException('Invalid manifest archive');
+}
+try {
+    foreach ($files as $file) {
+        $path = "$root/$file";
+        if (!is_file($path) || realpath($path) !== $path || !$zip->addFile($path, $file)
+            || !$zip->setMtimeName($file, mktime(0, 0, 0, 1, 1, 1980))
+            || !$zip->setCompressionName($file, ZipArchive::CM_STORE)
+            || !$zip->setExternalAttributesName($file, ZipArchive::OPSYS_UNIX, 0600 << 16)) {
+            throw new RuntimeException("Invalid resource: $file");
+        }
+    }
+    if (!$zip->close() || !rename($temporary, $target)) {
+        throw new RuntimeException('Cannot publish manifest');
+    }
+} finally {
+    unset($zip);
+    if (is_file($temporary)) {
+        unlink($temporary);
+    }
+}
